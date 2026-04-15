@@ -267,13 +267,15 @@ export function useClipFilters(userId?: string): UseClipFiltersReturn {
         return;
       }
 
+      // Only check actual filter params — NOT sortField/sortDirection which are
+      // always present as defaults. If only sort params are in the URL, we should
+      // still load and apply saved filter preferences.
       const hasUrlPreferenceParams =
         searchParams?.get("language") ||
         searchParams?.get("speakerGender") ||
         searchParams?.get("speakerAgeRange") ||
         searchParams?.get("speakerDialect") ||
-        searchParams?.get("speedFilter") ||
-        searchParams?.get("sortField");
+        searchParams?.get("speedFilter");
 
       try {
         const response = await fetch("/api/user/preferences");
