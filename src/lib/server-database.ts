@@ -64,7 +64,7 @@ class SupabaseDatabase {
         operation,
         duration,
         status: 'success',
-        responseSize: JSON.stringify(result).length,
+        responseSize: result != null ? JSON.stringify(result).length : 0,
       });
       return result;
     } catch (error: any) {
