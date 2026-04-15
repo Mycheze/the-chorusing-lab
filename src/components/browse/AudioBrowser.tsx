@@ -128,6 +128,19 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
   const hasInitialLoadRef = useRef(false);
   const [preferencesApplied, setPreferencesApplied] = useState(false); // Track when preferences have been applied to state
 
+  // Store the current library URL (with filter params) in sessionStorage so that
+  // "Back to Library" links on other pages can restore the full filter state.
+  // This is the primary defense against filter loss on navigation.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = `${pathname}${window.location.search}`;
+    try {
+      sessionStorage.setItem("library-return-url", url);
+    } catch {
+      // sessionStorage may be unavailable in some contexts; ignore
+    }
+  });
+
   // Language counts for LanguageSelector sorting
   const [languageCounts, setLanguageCounts] = useState<Record<string, number>>({});
 
@@ -174,8 +187,9 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
   // Save preferences when preference filters change (debounced)
   useEffect(() => {
     if (!user) return;
-    // Allow saves immediately - if preferences haven't loaded yet, that's fine
-    // We'll just overwrite whatever was there before
+    // Don't save until preferences have been loaded and the initial fetch has fired.
+    // Otherwise we'd overwrite saved preferences with the empty initial state.
+    if (!preferencesApplied) return;
 
     // Extract only preference fields
     const currentPreferences: FilterPreferences = {};
@@ -244,7 +258,7 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
     }, 1500);
 
     return () => clearTimeout(timeoutId);
-  }, [filters.language, filters.speakerGender, filters.speakerAgeRange, filters.speakerDialect, filters.speedFilter, sort, user]);
+  }, [filters.language, filters.speakerGender, filters.speakerAgeRange, filters.speakerDialect, filters.speedFilter, sort, user, preferencesApplied]);
 
   // Fetch available dialects when language changes
   useEffect(() => {
@@ -321,11 +335,13 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
   // Load user preferences BEFORE initial fetch to avoid flashing
   useEffect(() => {
     if (preferencesLoadedRef.current) return;
-    
+
+    let cancelled = false;
+
     const loadPreferences = async () => {
       setPreferencesLoading(true);
       setPreferencesApplied(false);
-      
+
       if (!user) {
         // No user, so no preferences to load
         preferencesLoadedRef.current = true;
@@ -335,20 +351,22 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
         return;
       }
 
-      // Check if URL has any preference filter params
+      // Check if URL has any preference filter params (excluding sortField/sortDirection
+      // which are always present after updateURL, so they don't indicate explicit user intent)
       const hasUrlPreferenceParams =
         searchParams?.get("language") ||
         searchParams?.get("speakerGender") ||
         searchParams?.get("speakerAgeRange") ||
         searchParams?.get("speakerDialect") ||
-        searchParams?.get("speedFilter") ||
-        searchParams?.get("sortField");
+        searchParams?.get("speedFilter");
 
       try {
         const response = await fetch("/api/user/preferences");
+        if (cancelled) return;
 
         if (response.ok) {
           const data = await response.json();
+          if (cancelled) return;
           const preferences: FilterPreferences | null = data.preferences;
 
           if (hasUrlPreferenceParams) {
@@ -357,8 +375,8 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
             setPreferencesApplied(true);
           } else if (preferences) {
             // No URL params - apply preferences to filters BEFORE initial fetch
-            console.log("✅ Loaded preferences:", preferences);
-            
+            console.log("Loaded preferences:", preferences);
+
             // Build new filters with preferences applied
             const newFilters: AudioFilters = {
               ...filtersRef.current,
@@ -427,6 +445,10 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
     };
 
     loadPreferences();
+
+    return () => {
+      cancelled = true;
+    };
   }, [user, searchParams, updateURL, searchTerm]);
 
   const fetchClips = useCallback(async (isFilterChange: boolean = false, retryCount = 0) => {
@@ -542,18 +564,14 @@ export function AudioBrowser({ onRefresh }: AudioBrowserProps) {
   useEffect(() => {
     // Don't fetch until preferences are loaded AND applied (or if no user, both will be true quickly)
     if (hasInitialLoadRef.current || preferencesLoading || !preferencesApplied) return;
-    
-    // Preferences are loaded and applied, now do initial fetch with correct filters
-    // Use a small delay to ensure state has propagated (but much shorter than before)
-    const timeoutId = setTimeout(() => {
-      fetchClips(false);
-      hasInitialLoadRef.current = true;
-      setHasInitialLoad(true);
-    }, 50); // Minimal delay just to ensure React state has updated
-    
-    return () => clearTimeout(timeoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preferencesLoading, preferencesApplied]); // Wait for preferences to load and be applied before initial fetch
+
+    // Guard ensures this only fires once. Including fetchClips in deps means we get
+    // the closure that captures the correct (post-preference) filters, eliminating the
+    // stale-closure race that the old 50ms setTimeout was trying to work around.
+    hasInitialLoadRef.current = true;
+    setHasInitialLoad(true);
+    fetchClips(false);
+  }, [preferencesLoading, preferencesApplied, fetchClips]);
 
   // Handle refresh from parent
   useEffect(() => {

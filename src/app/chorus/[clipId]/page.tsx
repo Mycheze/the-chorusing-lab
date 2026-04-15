@@ -36,6 +36,16 @@ export default function ChorusPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Read the stored library URL (with filter params) so "Back to Library" preserves filters
+  const libraryUrl = useMemo(() => {
+    if (typeof window === "undefined") return "/library";
+    try {
+      return sessionStorage.getItem("library-return-url") || "/library";
+    } catch {
+      return "/library";
+    }
+  }, []);
+
   // Fetch clip data - REVERTED TO ORIGINAL WORKING VERSION
   useEffect(() => {
     const fetchClip = async () => {
@@ -149,7 +159,7 @@ export default function ChorusPage() {
               {error || "The requested audio clip could not be found."}
             </p>
             <Link
-              href="/library"
+              href={libraryUrl}
               className="inline-flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -168,7 +178,7 @@ export default function ChorusPage() {
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link
-              href="/library"
+              href={libraryUrl}
               className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
             >
               <ArrowLeft className="w-4 h-4" />
